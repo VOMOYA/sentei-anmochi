@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>剪定あんもっち</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="剪定あんもっち">
+<meta name="theme-color" content="#3f6b3a">
+<script src="vendor/marked.min.js"></script><!-- marked 12.0.2 (MIT) -->
+<script src="vendor/purify.min.js"></script><!-- DOMPurify 3.5.1 (Apache-2.0/MPL-2.0) -->
+<style>
+  :root {
+    --bg: #f3f5ee; --panel: #ffffff; --ink: #1f251c; --sub: #5d6657; --line: #d9ded0;
+    --accent: #3f6b3a; --accent-ink: #ffffff; --me: #e3ecdb; --warn: #8a4b00; --chip: #eef2e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141812; --panel: #1e241b; --ink: #e7ede0; --sub: #a5af9b; --line: #343e2f;
+      --accent: #92c482; --accent-ink: #141812; --me: #2a3925; --warn: #f0b65a; --chip: #283124; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; font-size: 17px; line-height: 1.7; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); min-height: 44px; padding: 6px 14px; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; }
+  input[type=text], input[type=password], textarea { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .hidden { display: none !important; }
+  .note { font-size: 13px; color: var(--sub); }
+  .err { color: var(--warn); font-size: 14px; }
+
+  header { position: sticky; top: 0; z-index: 3; background: var(--panel); border-bottom: 1px solid var(--line);
+    padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 8px; }
+  header .title { flex: 1; min-width: 0; }
+  header b { font-size: 16px; }
+  header .who { font-size: 12px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header button { min-height: 40px; padding: 4px 10px; font-size: 14px; }
+
+  main { max-width: 680px; margin: 0 auto; padding: 12px 12px 220px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { font-size: 17px; margin: 0 0 8px; }
+  button.big { width: 100%; min-height: 64px; font-size: 19px; margin-bottom: 14px; }
+  .waiting .slow { display: block; font-size: 13px; }
+  .field { margin: 14px 0 0; }
+  .field > span { display: block; font-size: 14px; color: var(--sub); margin-bottom: 4px; }
+  .stages { display: grid; gap: 6px; }
+  .stages label { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
+  .stages input { width: 20px; height: 20px; }
+
+  .hint { margin: 4px 0 12px; }
+  .hint li { margin: 2px 0; }
+  .msg { margin: 12px 0; }
+  .msg.user .bubble { background: var(--me); margin-left: 10%; }
+  .bubble { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; overflow-wrap: anywhere; }
+  .bubble p { margin: .35em 0; } .bubble ul, .bubble ol { margin: .35em 0; padding-left: 1.3em; }
+  .bubble strong { background: linear-gradient(transparent 60%, rgba(146,196,130,.45) 60%); }
+  .thumbs { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+  .thumbs img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+  .tag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--sub); margin-top: 6px; }
+
+  .fb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .fb button { font-size: 13px; line-height: 1.3; padding: 6px 4px; min-height: 52px; }
+  .fbmore { margin-top: 8px; display: grid; gap: 6px; }
+  .fbmore .row { display: flex; gap: 6px; }
+  .fbmore .row input { flex: 1; }
+  .done { font-size: 13px; color: var(--sub); margin-top: 6px; }
+
+  .outcomeBtn { width: 100%; margin-top: 10px; border-style: dashed; }
+  .outcome { margin-top: 10px; display: grid; gap: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { min-height: 40px; border-radius: 999px; background: var(--chip); font-size: 14px; }
+  .chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .waiting { color: var(--sub); font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: p 1s infinite alternate; }
+  @keyframes p { from { opacity: .25 } to { opacity: 1 } }
+
+  footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: var(--panel); border-top: 1px solid var(--line);
+    padding: 8px 10px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  footer .inner { max-width: 680px; margin: 0 auto; }
+  .pending { display: flex; gap: 8px; margin-bottom: 6px; }
+  .pending div { position: relative; }
+  .pending img { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; }
+  .pending button { position: absolute; top: -8px; right: -8px; min-height: 26px; width: 26px; padding: 0; border-radius: 50%; font-size: 13px; }
+  .tools { display: flex; gap: 6px; margin-bottom: 6px; }
+  .tools button { flex: 1; font-size: 15px; min-height: 48px; }
+  .tools button.rec { background: var(--warn); color: #fff; border-color: var(--warn); }
+  .compose { display: flex; gap: 6px; align-items: flex-end; }
+  .compose textarea { resize: none; min-height: 48px; max-height: 140px; overflow-y: hidden; }
+  .compose button { min-height: 48px; min-width: 64px; }
+</style>
+</head>
+<body>
+<header id="bar" class="hidden">
+  <div class="title">
+    <b>剪定あんもっち</b>
+    <div class="who" id="who"></div>
+  </div>
+  <button id="newBtn">新しい相談</button>
+  <button id="setBtn" aria-label="設定">⚙</button>
+</header>
+
+<main>
+  <!-- 初回・設定 -->
+  <section id="setup" class="card hidden">
+    <h2>はじめに（最初の1回だけ）</h2>
+    <p class="note">この端末に覚えさせるので、次からはすぐ相談できます。</p>
+    <label class="field"><span>お名前</span><input id="name" type="text" autocomplete="nickname"></label>
+    <div class="field"><span>いまのあなたに一番近いのは？</span><div class="stages" id="stages"></div></div>
+    <label class="field"><span>合言葉</span><input id="code" type="password" autocomplete="off"></label>
+    <p class="err" id="setupErr"></p>
+    <button class="primary" id="saveBtn" style="width:100%">保存してはじめる</button>
+    <p class="note">送った写真と会話はAIに送られ、社内のベテランに確かめてDBを育てるために記録します（Googleドライブに保存）。お客様の家の表札・人の顔・車のナンバーが写らないようにしてください。社外の人には見せないでください。<br>
+      ホーム画面に追加しておくと、アプリのようにすぐ開けます（共有ボタン→「ホーム画面に追加」）。</p>
+  </section>
+
+  <!-- 相談 -->
+  <section id="chat" class="hidden">
+    <div id="intro" class="card">
+      <button class="primary big" id="startCam">📷 木を撮って相談する</button>
+      <h2>使い方</h2>
+      <ol class="hint">
+        <li>📷で<b>写真</b>（枝のアップ・木全体・庭全体のどれでも。3枚まで）</li>
+        <li><b>自分ならどこを切るか</b>をひとこと（🎤かキーボードのマイクで話してもOK）</li>
+        <li>返ってきた「次の1歩」を試したら、<b>答え合わせ</b>を残す</li>
+      </ol>
+      <p class="note">ver.0です。外れていたら遠慮なく「確かめたい」を押してください。次のヒアリングで<span class="lv"></span>に聞き、DBを直します（個別の返事はありません）。</p>
+      <p class="note">AIの答えは参考です。高所作業や道具の扱いなど安全にかかわることは、現場の先輩・責任者の指示を優先してください。写真に表札・人の顔・車のナンバーが入らないようにしてください。</p>
+    </div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<footer id="composer" class="hidden">
+  <div class="inner">
+    <p class="err hidden" id="chatErr"></p>
+    <div class="pending" id="pending"></div>
+    <div class="tools">
+      <button id="camBtn">📷 撮る</button>
+      <button id="galBtn">🖼 写真</button>
+      <button id="micBtn" class="hidden">🎤 話す</button>
+    </div>
+    <input id="cam" type="file" accept="image/*" capture="environment" class="hidden">
+    <input id="gal" type="file" accept="image/*" multiple class="hidden">
+    <div class="compose">
+      <textarea id="q" rows="1" placeholder="例：右下の太い枝を抜こうと思う。合ってる？"></textarea>
+      <button class="primary" id="sendBtn">送る</button>
+    </div>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
