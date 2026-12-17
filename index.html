@@ -14,8 +14,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="剪定あんもっち">
 <meta name="theme-color" content="#3f6b3a">
-<script src="vendor/marked.min.js"></script><!-- marked 12.0.2 (MIT) -->
-<script src="vendor/purify.min.js"></script><!-- DOMPurify 3.5.1 (Apache-2.0/MPL-2.0) -->
+<script src="vendor/marked.min.js?v=20261217"></script><!-- marked 12.0.2 (MIT) -->
+<script src="vendor/purify.min.js?v=20261217"></script><!-- DOMPurify 3.5.1 (Apache-2.0/MPL-2.0) -->
 <style>
   :root {
     --bg: #f3f5ee; --panel: #ffffff; --ink: #1f251c; --sub: #5d6657; --line: #d9ded0;
@@ -89,13 +89,32 @@
   .pending { display: flex; gap: 8px; margin-bottom: 6px; }
   .pending div { position: relative; }
   .pending img { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; }
-  .pending button { position: absolute; top: -8px; right: -8px; min-height: 26px; width: 26px; padding: 0; border-radius: 50%; font-size: 13px; }
+  .pending .remove-photo { position: absolute; top: -8px; right: -8px; min-height: 26px; width: 26px; padding: 0; border-radius: 50%; font-size: 13px; }
   .tools { display: flex; gap: 6px; margin-bottom: 6px; }
   .tools button { flex: 1; font-size: 15px; min-height: 48px; }
   .tools button.rec { background: var(--warn); color: #fff; border-color: var(--warn); }
   .compose { display: flex; gap: 6px; align-items: flex-end; }
   .compose textarea { resize: none; min-height: 48px; max-height: 140px; overflow-y: hidden; }
   .compose button { min-height: 48px; min-width: 64px; }
+  #help > button { width: 100%; margin: 0 0 14px; }
+  #help > button:last-child { margin: 12px 0 0; }
+  .help-link { text-decoration: underline; background: transparent; border-color: transparent; color: var(--accent); }
+  .pending button.photo-edit { padding: 0; border: 0; background: transparent; display: block; }
+  .pending img { display: block; }
+  .mark-badge { position: absolute; bottom: 2px; right: 2px; padding: 0 3px; border-radius: 6px;
+    background: var(--panel); font-size: 13px; }
+  #pendingHint { margin: 0 0 6px; }
+  #annotate { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    border: 0; margin: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    background: var(--bg); color: var(--ink); overflow: auto; }
+  #annotate[open] { display: flex; flex-direction: column; }
+  .annotate-stage { flex: 1; min-height: 100px; display: grid; place-items: center; container-type: size; }
+  #markCanvas { display: block; height: auto; touch-action: none; }
+  .annotate-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; justify-content: center; }
+  .annotate-tools button { min-height: 48px; touch-action: manipulation; }
+  .annotate-tools [data-color] { min-width: 48px; color: #1f251c; background: var(--swatch); }
+  .annotate-tools [aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: -4px; font-weight: bold; }
+  .answer-sec { margin: 4px 0 0; text-align: right; }
 </style>
 </head>
 <body>
@@ -105,6 +124,7 @@
     <div class="who" id="who"></div>
   </div>
   <button id="newBtn">新しい相談</button>
+  <button id="helpBtn" data-open-help aria-label="使い方">？</button>
   <button id="setBtn" aria-label="設定">⚙</button>
 </header>
 
@@ -120,6 +140,7 @@
     <button class="primary" id="saveBtn" style="width:100%">保存してはじめる</button>
     <p class="note">送った写真と会話はAIに送られ、社内のベテランに確かめてDBを育てるために記録します（Googleドライブに保存）。お客様の家の表札・人の顔・車のナンバーが写らないようにしてください。社外の人には見せないでください。<br>
       ホーム画面に追加しておくと、アプリのようにすぐ開けます（共有ボタン→「ホーム画面に追加」）。</p>
+    <button class="help-link" data-open-help>使い方を見る</button>
   </section>
 
   <!-- 相談 -->
@@ -129,13 +150,73 @@
       <h2>使い方</h2>
       <ol class="hint">
         <li>📷で<b>写真</b>（枝のアップ・木全体・庭全体のどれでも。3枚まで）</li>
+        <li>✏️ 写真を押すと、切りたい枝に印をつけられる</li>
         <li><b>自分ならどこを切るか</b>をひとこと（🎤かキーボードのマイクで話してもOK）</li>
         <li>返ってきた「次の1歩」を試したら、<b>答え合わせ</b>を残す</li>
       </ol>
+      <button class="help-link" data-open-help>くわしい使い方</button>
       <p class="note">ver.0です。外れていたら遠慮なく「確かめたい」を押してください。次のヒアリングで<span class="lv"></span>に聞き、DBを直します（個別の返事はありません）。</p>
       <p class="note">AIの答えは参考です。高所作業や道具の扱いなど安全にかかわることは、現場の先輩・責任者の指示を優先してください。写真に表札・人の顔・車のナンバーが入らないようにしてください。</p>
     </div>
     <div id="log"></div>
+  </section>
+  <section id="help" class="card hidden">
+    <button data-close-help>閉じる</button>
+<h2>使い方</h2>
+
+<h3>これは何？</h3>
+<p>剪定で迷ったときの相談の入口です。先輩の代わりではありません。答えは、<span class="lv"></span>から聞き取った記録（ver.0）をもとに返します。記録にないことは、記録にないと返します。最後は<span class="lv"></span>や現場の先輩に確かめてください。</p>
+
+<h3>相談の流れ（1回 1〜2分）</h3>
+<ol>
+  <li><b>📷 撮る</b>：迷っている木や枝を撮る（3枚まで）</li>
+  <li><b>✏️ 印をつける</b>：送る前の写真を押すと、指で書き込めます。切ろうと思う枝に○や線を描く</li>
+  <li><b>自分ならどうするかを、ひとこと</b>：「この枝を抜こうと思う。合ってる？」のように。🎤で話してもOK</li>
+  <li><b>送る</b>：返事まで数十秒かかることがあります。画面はそのままで待つ</li>
+  <li><b>試したら 📝答え合わせ</b>：実際どうしたか、先輩に何と言われたかを残す</li>
+</ol>
+
+<h3>写真のコツ</h3>
+<ul>
+  <li>迷っている枝は、<b>根元（どこから出ているか）まで</b>入れて撮る</li>
+  <li>木全体を少し離れて1枚あると、全体のバランスまで見てもらえる</li>
+  <li>暗い・ぶれている写真だと、撮り直しを頼まれることがあります</li>
+</ul>
+
+<h3>印のつけ方</h3>
+<ul>
+  <li>送る前の写真（下に並んだ小さい写真）を押すと、書き込み画面になります</li>
+  <li>指でなぞると線が引けます。色は赤・黄・白から、葉の色に負けない色を</li>
+  <li>「1つ戻す」で直前の線を消せます。「できた」で送る写真に反映されます</li>
+  <li>印は1〜2か所に。多すぎると、どこを聞きたいのか伝わりにくくなります</li>
+</ul>
+
+<h3>なぜ「自分ならどうするか」を先に聞かれるの？</h3>
+<p>このアプリは「自分で決めてから聞く」練習も兼ねているからです。見立てを書かずに送ると、先に1つだけ聞き返します。急ぐときは「時間がないので教えて」と書けば、聞き返さずに答えます。</p>
+
+<h3>答えが来たら</h3>
+<ul>
+  <li>👍役に立った／🤷よく分からない／✋<span class="lv"></span>に確かめたい、から1つ押す。ひとこと添えてもらえると助かります</li>
+  <li>「よく分からない」「確かめたい」は、次の聞き取りで<span class="lv"></span>に確かめ、記録を直す材料になります（個別の返事はありません）</li>
+  <li>別の木の相談は、上の「新しい相談」から</li>
+</ul>
+
+<h3>気をつけること</h3>
+<ul>
+  <li>脚立・高所・道具など<b>安全のことは、AIではなく現場の先輩・責任者の指示</b>に従う</li>
+  <li>AIの答えは参考です。最後は自分の目と、先輩への確認で決める</li>
+  <li>お客さまの家の表札・人の顔・車のナンバーは写さない</li>
+  <li>送った写真と相談はAIに送られ、記録として保存されます。<span class="lv"></span>に確かめて記録を育てるために使います。社外の人には見せない</li>
+</ul>
+
+<h3>困ったとき</h3>
+<ul>
+  <li>「合言葉が違います」：右上の ⚙ から入れ直す</li>
+  <li>「いまは準備中です」と出たら：現場の責任者に知らせる</li>
+  <li>「送れませんでした」：電波のよいところで、もう一度「送る」。写真と文は残っています</li>
+  <li>ホーム画面に追加しておくと、アプリのようにすぐ開けます（共有ボタン →「ホーム画面に追加」）</li>
+</ul>
+    <button data-close-help>閉じる</button>
   </section>
 </main>
 
@@ -143,6 +224,7 @@
   <div class="inner">
     <p class="err hidden" id="chatErr"></p>
     <div class="pending" id="pending"></div>
+    <p class="note hidden" id="pendingHint">写真を押すと、切りたい枝に✏️印をつけられます</p>
     <div class="tools">
       <button id="camBtn">📷 撮る</button>
       <button id="galBtn">🖼 写真</button>
@@ -157,6 +239,23 @@
   </div>
 </footer>
 
-<script src="app.js"></script>
+<dialog id="annotate" aria-label="写真に印をつける">
+  <div class="annotate-tools" role="group" aria-label="印の色">
+    <button data-color="#e53935" style="--swatch:#e53935" aria-pressed="true">赤</button>
+    <button data-color="#fdd835" style="--swatch:#fdd835" aria-pressed="false">黄</button>
+    <button data-color="#ffffff" style="--swatch:#ffffff" aria-pressed="false">白</button>
+    <button id="markUndo">1つ戻す</button>
+    <button id="markClear">全部消す</button>
+  </div>
+  <div class="annotate-stage">
+    <canvas id="markCanvas" aria-label="印を書き込む写真"></canvas>
+  </div>
+  <div class="annotate-tools">
+    <button id="markCancel">やめる</button>
+    <button id="markDone" class="primary">できた</button>
+  </div>
+</dialog>
+
+<script src="app.js?v=20261217"></script>
 </body>
 </html>

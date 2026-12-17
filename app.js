@@ -38,6 +38,33 @@
   let pending = [];                                // 送る前の写真 {mime,data,preview,thumb}
   let lastImages = [];                             // 直近の写真つき質問のフルデータ（再読込で消える）
   let busy = false;
+  let activeView = 'setup';
+  let helpOrigin = null;
+  let helpScroll = 0;
+
+  function showView() {
+    const helpOpen = !!helpOrigin;
+    $('help').classList.toggle('hidden', !helpOpen);
+    $('setup').classList.toggle('hidden', helpOpen || activeView !== 'setup');
+    ['chat', 'composer', 'bar'].forEach(id =>
+      $(id).classList.toggle('hidden', helpOpen || activeView !== 'chat'));
+  }
+
+  document.querySelectorAll('[data-open-help]').forEach(btn => btn.onclick = () => {
+    helpOrigin = btn;
+    helpScroll = window.scrollY;
+    applyLabels();
+    showView();
+    $('help').querySelector('button').focus();
+    window.scrollTo(0, 0);
+  });
+  document.querySelectorAll('[data-close-help]').forEach(btn => btn.onclick = () => {
+    const origin = helpOrigin;
+    helpOrigin = null;
+    showView();
+    origin.focus({ preventScroll: true });
+    window.scrollTo(0, helpScroll);
+  });
 
   // ---------- 設定 ----------
   $('stages').innerHTML = STAGES.map((s, i) =>
@@ -48,12 +75,12 @@
       $('name').value = me.name; $('code').value = me.code;
       const r = document.querySelector(`input[name=stage][value="${me.stage}"]`); if (r) r.checked = true;
     }
-    $('setup').classList.remove('hidden');
-    ['chat', 'composer', 'bar'].forEach(id => $(id).classList.add('hidden'));
+    activeView = 'setup';
+    showView();
   }
   function openChat() {
-    $('setup').classList.add('hidden');
-    ['chat', 'composer', 'bar'].forEach(id => $(id).classList.remove('hidden'));
+    activeView = 'chat';
+    showView();
     $('who').textContent = me.name + 'さん｜段階' + me.stage + '：' + STAGES[me.stage - 1];
     if (!conv) newConv(); else restore();
   }
@@ -102,10 +129,19 @@
   }
 
   // ---------- 写真 ----------
-  $('camBtn').onclick = () => $('cam').click();
-  // 撮ったらそのまま「自分ならどう切るか」を書く欄へ
-  $('startCam').onclick = () => $('cam').click();
-  $('galBtn').onclick = () => $('gal').click();
+  let lastWarm = 0;
+  function warm() {
+    const now = Date.now();
+    const last = Math.max(lastWarm, store.get('sentei_warm') || 0);
+    if (!me || now - last < 10 * 60 * 1000) return;
+    lastWarm = now;
+    store.set('sentei_warm', now);
+    call('warm', { code: me.code }).catch(() => {});
+  }
+
+  for (const [button, input] of [['camBtn', 'cam'], ['startCam', 'cam'], ['galBtn', 'gal']]) {
+    $(button).onclick = () => { warm(); $(input).click(); };
+  }
   $('cam').onchange = $('gal').onchange = async e => {
     const files = Array.from(e.target.files || []); e.target.value = '';
     for (const f of files) {
@@ -119,35 +155,130 @@
     }
   };
   // 送信用は長辺1280px（電波の弱い現場向け）、表示・保存用に160pxの縮小版も作る
-  function shrink(file) {
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        const draw = max => {
-          const s = Math.min(1, max / Math.max(img.width, img.height));
-          const cv = document.createElement('canvas');
-          cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
-          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-          return cv.toDataURL('image/jpeg', max > 400 ? 0.8 : 0.6);
-        };
-        const full = draw(1280), thumb = draw(160);
-        URL.revokeObjectURL(url);
-        resolve({ mime: 'image/jpeg', data: full.split(',')[1], preview: full, thumb });
-      };
-      img.onerror = reject;
-      img.src = url;
-    });
+  function resizedJpeg(source, max, quality) {
+    const scale = Math.min(1, max / Math.max(source.width, source.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(source.width * scale));
+    cv.height = Math.max(1, Math.round(source.height * scale));
+    cv.getContext('2d').drawImage(source, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', quality);
   }
+
+  async function shrink(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const preview = resizedJpeg(img, 1280, 0.8);
+      const thumb = resizedJpeg(img, 160, 0.6);
+      return { mime: 'image/jpeg', data: preview.split(',')[1], preview, thumb,
+        original: preview, originalThumb: thumb, strokes: [], marked: false };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   function renderPending() {
     $('pending').innerHTML = '';
+    $('pendingHint').classList.toggle('hidden', pending.length === 0);
     pending.forEach((p, i) => {
       const d = document.createElement('div');
-      d.innerHTML = `<img src="${p.thumb}" alt="送る写真${i + 1}"><button aria-label="外す">×</button>`;
-      d.querySelector('button').onclick = () => { pending.splice(i, 1); renderPending(); };
+      d.innerHTML = `<button class="photo-edit" aria-label="写真${i + 1}に印をつける">
+        <img src="${p.thumb}" alt="送る写真${i + 1}">
+        ${p.marked ? '<span class="mark-badge" aria-label="印つき">✏️</span>' : ''}
+        </button><button class="remove-photo" aria-label="外す">×</button>`;
+      d.querySelector('.photo-edit').onclick = () => openAnnotation(p);
+      d.querySelector('.remove-photo').onclick = () => { pending.splice(i, 1); renderPending(); };
       $('pending').appendChild(d);
     });
   }
+
+  const annotation = $('annotate');
+  const canvas = $('markCanvas');
+  const ink = canvas.getContext('2d');
+  const colors = Array.from(annotation.querySelectorAll('[data-color]'));
+  let editPhoto, original, strokes, pointerId;
+  let color = colors[0].dataset.color;
+
+  async function openAnnotation(photo) {
+    const img = new Image();
+    img.src = photo.original;
+    try { await img.decode(); }
+    catch (err) { showErr('写真を読み込めませんでした'); return; }
+    if (annotation.open || helpOrigin || !pending.includes(photo)) return;
+    editPhoto = photo;
+    original = img;
+    strokes = [...photo.strokes];
+    pointerId = null;
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.style.width = `min(100cqw, ${100 * canvas.width / canvas.height}cqh)`;
+    drawAnnotation();
+    annotation.showModal();
+  }
+
+  function drawAnnotation() {
+    ink.clearRect(0, 0, canvas.width, canvas.height);
+    ink.drawImage(original, 0, 0);
+    ink.lineWidth = Math.max(6, Math.max(canvas.width, canvas.height) * 0.008);
+    ink.lineCap = ink.lineJoin = 'round';
+    for (const stroke of strokes) {
+      const [first, ...rest] = stroke.points;
+      ink.beginPath();
+      if (!rest.length) {
+        ink.fillStyle = stroke.color;
+        ink.arc(first[0], first[1], ink.lineWidth / 2, 0, 2 * Math.PI);
+        ink.fill();
+      } else {
+        ink.strokeStyle = stroke.color;
+        ink.moveTo(...first);
+        for (const point of rest) ink.lineTo(...point);
+        ink.stroke();
+      }
+    }
+    $('markUndo').disabled = $('markClear').disabled = !strokes.length;
+  }
+
+  function photoPoint(e) {
+    const box = canvas.getBoundingClientRect();
+    return [
+      (e.clientX - box.left) * canvas.width / box.width,
+      (e.clientY - box.top) * canvas.height / box.height,
+    ];
+  }
+
+  canvas.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0 || pointerId !== null) return;
+    pointerId = e.pointerId;
+    canvas.setPointerCapture(pointerId);
+    strokes.push({ color, points: [photoPoint(e)] });
+    drawAnnotation();
+  };
+  canvas.onpointermove = e => {
+    if (e.pointerId !== pointerId) return;
+    strokes[strokes.length - 1].points.push(photoPoint(e));
+    drawAnnotation();
+  };
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = e => {
+    if (e.pointerId === pointerId) pointerId = null;
+  };
+
+  colors.forEach(btn => btn.onclick = () => {
+    color = btn.dataset.color;
+    colors.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  });
+  $('markUndo').onclick = () => { pointerId = null; strokes.pop(); drawAnnotation(); };
+  $('markClear').onclick = () => { pointerId = null; strokes = []; drawAnnotation(); };
+  $('markCancel').onclick = () => annotation.close();
+  $('markDone').onclick = () => {
+    const marked = strokes.length > 0;
+    const preview = marked ? canvas.toDataURL('image/jpeg', 0.8) : editPhoto.original;
+    const thumb = marked ? resizedJpeg(canvas, 160, 0.6) : editPhoto.originalThumb;
+    Object.assign(editPhoto, { marked, strokes, preview, thumb, data: preview.split(',')[1] });
+    annotation.close();
+    renderPending();
+  };
 
   // ---------- 音声入力（対応端末だけ） ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -188,6 +319,7 @@
     q.style.overflowY = q.scrollHeight > 140 ? 'auto' : 'hidden';
   }
   q.addEventListener('input', autosize);
+  q.addEventListener('focus', warm, { once: true });
   $('sendBtn').onclick = send;
 
   function showErr(t) { $('chatErr').textContent = t; $('chatErr').classList.remove('hidden'); }
@@ -200,7 +332,7 @@
     return conv.items.map((m, i) => {
       const out = { role: m.role, text: m.text || '' };
       if (m.nImages) {
-        if (i === lastImg && lastImages.length) out.images = lastImages.map(p => ({ mime: p.mime, data: p.data }));
+        if (i === lastImg && lastImages.length) out.images = lastImages.map(p => ({ mime: p.mime, data: p.data, ...(p.marked ? { marked: true } : {}) }));
         else out.text = `（前に送った写真${m.nImages}枚）\n` + out.text;
       }
       return out;
@@ -210,6 +342,7 @@
   function send() {
     const text = q.value.trim();
     if ((!text && !pending.length) || busy) return;
+    const t0 = performance.now();
     busy = true; $('sendBtn').disabled = true; clearErr();
     $('intro').classList.add('hidden'); removeOutcomeButton();
     const images = pending;
@@ -222,9 +355,8 @@
     wait.className = 'msg waiting';
     wait.innerHTML = '<span class="dot"></span><span>考えています… <span class="sec">0</span>秒</span>';
     $('log').appendChild(wait); wait.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    const t0 = Date.now();
     const timer = setInterval(() => {
-      const s = Math.round((Date.now() - t0) / 1000);
+      const s = Math.round((performance.now() - t0) / 1000);
       wait.querySelector('.sec').textContent = s;
       if (s === 20) wait.lastElementChild.insertAdjacentHTML('beforeend',
         '<span class="slow">写真を見て、' + L.v + 'の記録と照らしています。1分ほどかかることがあります。画面はこのままで</span>');
@@ -234,7 +366,8 @@
     google.script.run
       .withSuccessHandler(res => {
         done();
-        const a = { role: 'model', text: res.answer, aid: res.id, notInDb: res.notInDb };
+        const a = { role: 'model', text: res.answer, aid: res.id, notInDb: res.notInDb,
+          sec: Math.round((performance.now() - t0) / 1000) };
         conv.items.push(a); save();
         addAnswer(a, conv.items.length - 1);
         addOutcomeButton();
@@ -274,6 +407,12 @@
     b.innerHTML = render(it.text);
     if (it.notInDb) b.insertAdjacentHTML('beforeend', '<span class="tag">DB未収録 → 次のヒアリング候補に入れました</span>');
     wrap.appendChild(b);
+    if (Number.isFinite(it.sec)) {
+      const time = document.createElement('p');
+      time.className = 'note answer-sec';
+      time.textContent = it.sec + '秒';
+      wrap.appendChild(time);
+    }
     if (it.aid) wrap.appendChild(feedbackBar(it, idx));
     $('log').appendChild(wrap);
     wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
